@@ -50,6 +50,8 @@ export async function updateDepositRequest({
     "pendingAmount" in args ? args.pendingAmount : args.pendingUserAssetAmount;
   const pendingTotalAssetAmount =
     "totalPendingAmount" in args ? args.totalPendingAmount : args.pendingTotalAssetAmount;
+  const isQueuedCancellation =
+    "isQueuedCancellation" in args ? args.isQueuedCancellation : args.pendingCancellation;
 
   const investorAccount = (await AccountService.getOrInit(
     context,
@@ -74,7 +76,11 @@ export async function updateDepositRequest({
   )) as PendingInvestOrderService;
   const { queuedAssetsAmount: lastQueuedAssetsAmount } = pendingInvestOrder.read();
   pendingInvestOrder.updateQueuedAmount(queuedUserAssetAmount);
-  if (queuedUserAssetAmount === 0n) pendingInvestOrder.updatePendingAmount(pendingUserAssetAmount);
+  // A queued cancellation is emitted before the investor claims an approved epoch, so its
+  // `pendingAmount` is the on-chain pending that is only reduced at claim time. Applying it would
+  // re-inflate the amount already moved into an InvestOrder on approval (#488).
+  if (queuedUserAssetAmount === 0n && !isQueuedCancellation)
+    pendingInvestOrder.updatePendingAmount(pendingUserAssetAmount);
   await pendingInvestOrder.saveOrClear(event);
 
   const epochOutstandingInvest = (await EpochOutstandingInvestService.getOrInit(
@@ -120,6 +126,8 @@ export async function updateRedeemRequest({
     "pendingTotalShareAmount" in args ? args.pendingTotalShareAmount : args.totalPendingAmount;
   const queuedUserShareAmount =
     "queuedUserShareAmount" in args ? args.queuedUserShareAmount : args.queuedAmount;
+  const isQueuedCancellation =
+    "isQueuedCancellation" in args ? args.isQueuedCancellation : args.pendingCancellation;
 
   const investorAccount = (await AccountService.getOrInit(
     context,
@@ -144,7 +152,9 @@ export async function updateRedeemRequest({
   )) as PendingRedeemOrderService;
   const { queuedSharesAmount: lastQueuedSharesAmount } = pendingRedeemOrder.read();
   pendingRedeemOrder.updateQueuedAmount(queuedUserShareAmount);
-  if (queuedUserShareAmount === 0n) pendingRedeemOrder.updatePendingAmount(pendingUserShareAmount);
+  // See updateDepositRequest: a queued cancellation carries the pre-claim on-chain pending (#488).
+  if (queuedUserShareAmount === 0n && !isQueuedCancellation)
+    pendingRedeemOrder.updatePendingAmount(pendingUserShareAmount);
 
   await pendingRedeemOrder.saveOrClear(event);
 
